@@ -1,6 +1,6 @@
 # On-Demand Self-Hosted GitHub Actions Runner on EC2
 
-**Status:** Implemented, not yet deployed. See [First-time setup](#first-time-setup).
+**Status:** Implemented. To operate it, see the [runbook](runbooks/self-hosted-runner.md).
 
 ## Summary
 
@@ -119,37 +119,7 @@ runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux",
 
 ## Usage
 
-### First-time setup
-
-1. Install Terraform **1.10 or later** (needed for S3 native locking).
-2. Make sure `aws` is configured (`aws sts get-caller-identity`) and `gh` is logged in as an account with the permissions above.
-3. Create the state bucket:
-   ```bash
-   ./scripts/setup-runner-backend.sh
-   ```
-4. In GitHub, under Settings → Actions → General, set "Fork pull request workflows from outside collaborators" to **Require approval for all external contributors**.
-
-### Each session
-
-```bash
-# Start: creates the instance and waits until the runner is online (about 3–5 minutes)
-./scripts/runner-up.sh dev
-
-# ... push to main, or run the workflow from the Actions tab ...
-
-# Stop: switches CI back, removes the runner, destroys the instance
-./scripts/runner-down.sh dev
-```
-
-Both scripts ask for confirmation before Terraform changes anything. Pass `-auto-approve` as a second argument to skip it.
-
-If `runner-down.sh` can't remove the runner because a job is running, wait for the job to finish (or cancel it) and run the script again.
-
-### Troubleshooting
-
-- **Runner never comes online:** `runner-up.sh` prints a command that shows the instance's boot log. `USE_SELF_HOSTED` is left unchanged, so CI keeps working.
-- **Shell on the instance:** `terraform output ssm_session_command` in `terraform/runner/` (requires the AWS Session Manager plugin).
-- **Instance powered off by the lifetime limit:** run `runner-down.sh` to clean up, or `runner-up.sh` to replace it with a fresh one.
+Setup, day-to-day commands, troubleshooting and emergency cleanup are in the runbook: [runbooks/self-hosted-runner.md](runbooks/self-hosted-runner.md).
 
 ## Security
 
@@ -158,7 +128,7 @@ This repository is **public**. On a public repository, a pull request from a for
 Mitigations:
 
 1. **Pull requests never run on the self-hosted runner.** The `runs-on` expressions send them to GitHub-hosted runners. Only pushes to `main` and manual runs use it.
-2. **Fork workflows require approval** (First-time setup, step 4).
+2. **Fork workflows require approval** (runbook, step 1.5).
 3. **Minimal IAM permissions.** The instance role has SSM access only.
 4. **Short-lived instance.** The runner exists only while in use, and powers off after the lifetime limit.
 5. **No inbound access.** No open ports; shell access only through SSM.
