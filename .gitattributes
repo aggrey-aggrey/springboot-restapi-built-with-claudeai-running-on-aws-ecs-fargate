@@ -1,2 +1,8 @@
 /mvnw text eol=lf
 *.cmd text eol=crlf
+
+# Files that run on Linux must keep LF line endings, even when checked out
+# on Windows: a CRLF in a shell script or EC2 user data breaks bash.
+*.sh text eol=lf
+*.tftpl text eol=lf
+Dockerfile text eol=lf
