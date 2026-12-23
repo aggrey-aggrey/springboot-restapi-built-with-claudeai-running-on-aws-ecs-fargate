@@ -34,7 +34,7 @@ There is no linter or formatter configured.
 Two independent root modules, each with `environments/<env>/terraform.tfvars` and `backend.tfvars`:
 
 - `terraform/` — app stack: VPC, ECR, ECS cluster/service/task definition, ALB, security groups, log group. Driven by `scripts/tf.sh <dev|prod> <init|plan|apply|destroy>`, which also requires a gitignored `environments/<env>/secrets.tfvars`. RDS is created manually in AWS, not by Terraform; only its connection details are passed in as variables. The S3 state buckets referenced in this module's backend files are obsolete.
-- `terraform/runner/` — on-demand self-hosted GitHub Actions runner on EC2 (default VPC, egress only, SSM access). Requires Terraform >= 1.10 (S3 native locking). Never run it directly; use `scripts/setup-runner-backend.sh` once, then `scripts/runner-up.sh` / `scripts/runner-down.sh`. Full design: `docs/self-hosted-runner-plan.md`.
+- `terraform/runner/` — on-demand self-hosted GitHub Actions runner on EC2 (default VPC, egress only, SSM access). Requires Terraform >= 1.10 (S3 native locking). Never run it directly; use `scripts/setup-runner-backend.sh` once, then `scripts/runner-up.sh` / `scripts/runner-down.sh`. Design: `docs/self-hosted-runner-plan.md`; operating steps and troubleshooting: `docs/runbooks/self-hosted-runner.md`.
 
 ## CI/CD (`.github/workflows/ci.yml`)
 
