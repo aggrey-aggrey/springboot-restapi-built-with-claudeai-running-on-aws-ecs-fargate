@@ -1,0 +1,46 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+Spring Boot 3.3 / Java 17 REST API for authors and books (MySQL), deployed as a container to AWS ECS Fargate. Infrastructure is Terraform; CI is GitHub Actions.
+
+## Commands
+
+```bash
+./mvnw -B package                                    # build + tests (what CI runs)
+./mvnw test                                          # tests only
+./mvnw test -Dtest=DemoApplicationTests              # one test class
+./mvnw test -Dtest=DemoApplicationTests#contextLoads # one test method
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local   # run against local MySQL
+docker build -t author-books-api .                   # multi-stage image (Maven build inside)
+```
+
+There is no linter or formatter configured.
+
+**Stale docs:** `README.md`, `PROJECT_CONTEXT.md` and `scripts/local-setup.sh` refer to a `spring-boot-api/` subdirectory and Maven profiles (`-Pdev`, `-Pprod`, `terraform-destroy`). Neither exists: the app is at the repo root and `pom.xml` defines no profiles. Use the commands above.
+
+## Application architecture
+
+- Package `io.redcell.demo`, entry point `AuthorBooksApplication`. Controllers call Spring Data JPA repositories directly; there is no service layer. Endpoints are under `/api/v1/authors` and `/api/v1/books`.
+- `Book` ↔ `Author` is a many-to-many owned by `Book` through the `book_authors` join table. Entities use Lombok `@Data`.
+- **Schema is not managed by Hibernate** (`ddl-auto=none`). The MySQL schema lives in `src/main/resources/db/schema.sql` (seed data in `data.sql`) and must be applied to the database by hand; Spring does not run these files. Entity changes need a matching change there.
+- Spring profiles:
+  - `local`: MySQL at `localhost:3306/authordb`, user `dev_user` / `dev_password`.
+  - `dev`, `prod`: logging and connection-pool tuning only. In ECS the datasource comes from the `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` environment variables set in the task definition, which override the property files.
+  - `test` (`src/test/resources`): in-memory H2 with `ddl-auto=create-drop`, so tests don't need MySQL or `schema.sql`. Tests must use `@ActiveProfiles("test")`; the base `application.properties` points at MySQL placeholders and will fail without it.
+
+## Infrastructure (Terraform)
+
+Two independent root modules, each with `environments/<env>/terraform.tfvars` and `backend.tfvars`:
+
+- `terraform/` — app stack: VPC, ECR, ECS cluster/service/task definition, ALB, security groups, log group. Driven by `scripts/tf.sh <dev|prod> <init|plan|apply|destroy>`, which also requires a gitignored `environments/<env>/secrets.tfvars`. RDS is created manually in AWS, not by Terraform; only its connection details are passed in as variables. The S3 state buckets referenced in this module's backend files are obsolete.
+- `terraform/runner/` — on-demand self-hosted GitHub Actions runner on EC2 (default VPC, egress only, SSM access). Requires Terraform >= 1.10 (S3 native locking). Never run it directly; use `scripts/setup-runner-backend.sh` once, then `scripts/runner-up.sh` / `scripts/runner-down.sh`. Full design: `docs/self-hosted-runner-plan.md`.
+
+## CI/CD (`.github/workflows/ci.yml`)
+
+- `build` job: matrix on `ubuntu-latest` and `windows-latest` running `mvn -B package`; Ubuntu also submits the Maven dependency graph (needs `contents: write`).
+- `docker` job: runs only on pushes to `main`, after `build` passes. Uses the GitHub **`DEV` environment** secrets `DOCKERHUB_USER` and `DOCKERHUB_TOKEN`, and pushes to **Docker Hub** as `<user>/springboot-restapi-on-aws-ecs-fargate:{latest,<sha>}`.
+- When repo variable `USE_SELF_HOSTED` is `true`, the Ubuntu build leg and `docker` job run on the EC2 runner (labels `self-hosted, linux, ec2`). Pull requests always use GitHub-hosted runners because the repo is public.
+- `main` is protected by a ruleset: changes go through a pull request, and the required checks are `build (ubuntu-latest)` and `build (windows-latest)`. Renaming the job or changing the matrix breaks merging until the ruleset is updated. Pull requests from forks are not accepted.
+
+**Registry mismatch:** the ECS task definition pulls `<ECR repo>:latest`, which is pushed manually by `scripts/docker-build-push.sh`. CI publishes to Docker Hub instead, so a merge to `main` does not deploy to ECS.
