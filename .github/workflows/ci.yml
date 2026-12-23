@@ -64,6 +64,11 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USER }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
+      # Buildx with the docker-container driver is required for the GitHub
+      # Actions layer cache below
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
       - name: Build and push
         uses: docker/build-push-action@v7
         with:
@@ -72,4 +77,8 @@ jobs:
           tags: |
             ${{ secrets.DOCKERHUB_USER }}/springboot-restapi-on-aws-ecs-fargate:latest
             ${{ secrets.DOCKERHUB_USER }}/springboot-restapi-on-aws-ecs-fargate:${{ github.sha }}
+          # Reuse layers between runs, so the Maven dependency download only
+          # hits Maven Central when pom.xml changes (avoids 429 rate limits)
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
