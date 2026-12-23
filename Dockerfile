@@ -1,5 +1,5 @@
 # Build stage
-FROM maven:3.8.4-openjdk-17-slim AS build
+FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /app
 COPY pom.xml .
 RUN mvn dependency:go-offline
@@ -8,11 +8,11 @@ COPY src/ /app/src/
 RUN mvn clean package -DskipTests
 
 # Runtime stage
-FROM openjdk:17-slim
+FROM eclipse-temurin:17-jre
 WORKDIR /app
 
 # Create a non-root user
-RUN addgroup --system spring && adduser --system spring --ingroup spring
+RUN groupadd --system spring && useradd --system --gid spring spring
 USER spring:spring
 
 COPY --from=build /app/target/*.jar app.jar
