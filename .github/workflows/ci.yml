@@ -13,10 +13,15 @@ on:
     branches: ["main"]
   pull_request:
     branches: ["main"]
+  # Manual runs, e.g. to try the self-hosted runner without merging a PR
+  workflow_dispatch:
 
 jobs:
   build:
-    runs-on: ${{ matrix.os }}
+    # The Ubuntu leg uses the EC2 runner when USE_SELF_HOSTED is true
+    # (see scripts/runner-up.sh). Pull requests always use GitHub-hosted
+    # runners, so code from forks never runs on our machine.
+    runs-on: ${{ (matrix.os == 'ubuntu-latest' && vars.USE_SELF_HOSTED == 'true' && github.event_name != 'pull_request') && fromJSON('["self-hosted","linux","ec2"]') || matrix.os }}
     permissions:
       contents: write
     strategy:
@@ -44,7 +49,7 @@ jobs:
     # Only publish images for merged code, after every OS build has passed
     needs: build
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.USE_SELF_HOSTED == 'true' && fromJSON('["self-hosted","linux","ec2"]') || 'ubuntu-latest' }}
     # Docker Hub credentials are stored as secrets in the DEV environment
     environment: DEV
     permissions:
