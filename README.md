@@ -1,199 +1,145 @@
-# Author Book API Project
+# Author Book API
 
-A Spring Boot application for managing authors and books with AWS infrastructure using Terraform.
-
-## Project Structure
-
-The project is organized into three main components:
-- Spring Boot API
-- Terraform Infrastructure
-- Deployment Scripts
+A Spring Boot REST API for managing authors and books, backed by MySQL and deployed as a container to AWS ECS Fargate. Infrastructure is managed with Terraform, and CI runs on GitHub Actions.
 
 ## Prerequisites
 
-- Java 17
-- Maven 3.8+
+- Java 17 (Maven is included via the `./mvnw` wrapper)
 - Docker
-- AWS CLI
-- Terraform 1.0+
-- MySQL (for local development)
+- AWS CLI, configured for your account (`aws sts get-caller-identity`)
+- Terraform 1.10 or later
+- On Windows, run the scripts in **Git Bash**
 
-## Local Development
+All commands below are run from the repository root.
 
-1. Start local MySQL:
+## Local development
+
+**1. Start MySQL with the schema and sample data**
+
 ```bash
-docker run --name mysql -e MYSQL_ROOT_PASSWORD=root -e MYSQL_DATABASE=authordb -p 3306:3306 -d mysql:8
+./scripts/local-setup.sh
 ```
 
-2. Run the application:
+This runs MySQL 8 in a Docker container named `local-mysql` on port 3306, creates the `authordb` database and `dev_user` / `dev_password`, and loads `src/main/resources/db/schema.sql` and `data.sql`. Running it again recreates the container from scratch.
+
+**2. Run the application**
+
 ```bash
-cd spring-boot-api
-mvn spring-boot:run -Pdev
+./mvnw spring-boot:run -Dspring-boot.run.profiles=local
+```
+
+The API listens on port 8080. If that port is taken, add `-Dspring-boot.run.arguments=--server.port=8090`.
+
+Hibernate does not create or change tables (`ddl-auto=none`). When you change an entity, update `src/main/resources/db/schema.sql` to match and re-run `local-setup.sh`.
+
+## API
+
+| Method | Path | Description |
+|---|---|---|
+| GET | `/api/v1/authors` | List authors |
+| GET | `/api/v1/authors/{id}` | Get one author |
+| POST | `/api/v1/authors` | Create an author |
+| PUT | `/api/v1/authors/{id}` | Update an author |
+| DELETE | `/api/v1/authors/{id}` | Delete an author |
+| GET | `/api/v1/books` | List books (with their authors) |
+| GET | `/api/v1/books/{id}` | Get one book |
+| POST | `/api/v1/books` | Create a book |
+| PUT | `/api/v1/books/{id}` | Update a book |
+| DELETE | `/api/v1/books/{id}` | Delete a book |
+| GET | `/actuator/health` | Health check, including the database connection |
+
+```bash
+curl localhost:8080/api/v1/authors
+curl -X POST localhost:8080/api/v1/authors \
+  -H 'Content-Type: application/json' \
+  -d '{"firstName":"Toni","lastName":"Morrison","nationality":"American"}'
 ```
 
 ## Testing
 
-Run tests:
 ```bash
-cd spring-boot-api
-mvn test
+./mvnw test                                           # all tests
+./mvnw test -Dtest=DemoApplicationTests               # one class
+./mvnw test -Dtest=DemoApplicationTests#contextLoads  # one method
+./mvnw -B package                                     # build and test, as CI does
 ```
 
-## 3. Infrastructure Deployment
+Tests use the `test` profile: an in-memory H2 database with tables generated from the entities, so no MySQL is needed.
 
-```bash
-# Setup AWS backend infrastructure (S3 bucket and DynamoDB for state)
-./scripts/setup-aws.sh dev
+## CI/CD
 
-# Initialize Terraform with backend
-./scripts/tf.sh dev init
+The workflow in `.github/workflows/ci.yml` runs on pull requests to `main`, pushes to `main`, and manually from the Actions tab.
 
-# Plan infrastructure changes
-./scripts/tf.sh dev plan
+| Job | When | What |
+|---|---|---|
+| `build (ubuntu-latest)`, `build (windows-latest)` | Always | `mvn -B package`. Ubuntu also submits the dependency graph for Dependabot alerts. |
+| `docker` | Pushes to `main`, after both builds pass | Builds the image and pushes it to Docker Hub as `<user>/springboot-restapi-on-aws-ecs-fargate:latest` and `:<commit sha>` |
 
-# Apply infrastructure
-./scripts/tf.sh dev apply
-```
+- `main` is protected: changes go through a pull request, and both `build` checks must pass.
+- Docker Hub credentials (`DOCKERHUB_USER`, `DOCKERHUB_TOKEN`) are secrets in the GitHub `DEV` environment.
+- Linux jobs on `main` can run on an on-demand self-hosted runner on EC2. See the [runner runbook](docs/runbooks/self-hosted-runner.md).
 
-## 4. Application Deployment
-```bash
-# Build and push Docker image to ECR
-./scripts/docker-build-push.sh dev
+## AWS infrastructure
 
-# Verify ECS deployment
-./scripts/troubleshooting-ecs.sh
-```
+The application stack in `terraform/` creates:
 
-## 5. Verification
-```bash
-# Test API endpoints
-./scripts/test-api.sh dev
-```
-
-## Common Operations
-
-### Update Application
-```bash
-# Build and deploy new version
-./scripts/docker-build-push.sh dev
-
-# Verify deployment
-./scripts/troubleshooting-ecs.sh
-```
-
-### Infrastructure Changes
-```bash
-# Plan changes
-./scripts/tf.sh dev plan
-
-# Apply changes
-./scripts/tf.sh dev apply
-```
-
-### Resource Cleanup
-```bash
-# Remove all infrastructure (except RDS)
-./scripts/cleanup.sh dev
-```
-
-## Environment-Specific Deployments
-
-### Development Environment
-```bash
-# Deploy to dev
-./scripts/tf.sh dev init
-./scripts/tf.sh dev plan
-./scripts/tf.sh dev apply
-./scripts/docker-build-push.sh dev
-```
-
-### Production Environment
-```bash
-# Deploy to prod
-./scripts/tf.sh prod init
-./scripts/tf.sh prod plan
-./scripts/tf.sh prod apply
-./scripts/docker-build-push.sh prod
-```
-
-## Troubleshooting Steps
-
-### Application Issues
-```bash
-# Check ECS service status
-./scripts/troubleshooting-ecs.sh
-
-# View application logs
-aws logs tail /ecs/author-books-api-dev --follow
-```
-
-### Infrastructure Issues
-```bash
-# Verify current state
-./scripts/tf.sh dev plan
-
-# Apply fixes if needed
-./scripts/tf.sh dev apply
-```
-## Important Notes
-
-1. **Database Management**
-   - Database is managed manually through AWS Console
-   - Keep database credentials secure
-   - Update application properties if database details change
-
-2. **Order of Operations**
-   - Database must be created and configured before application deployment
-   - Infrastructure must be deployed before application
-   - Always verify database connectivity before deploying application
-
-3. **Security Considerations**
-   - Keep secrets.tfvars files secure and never commit to version control
-   - Regularly rotate database passwords
-   - Monitor security group rules
-
-4. **Backup Considerations**
-   - Setup database backups in AWS Console
-   - Consider taking snapshots before major changes
-
-## Complete Deployment Example
-```bash
-# 1. Initial setup
-chmod +x scripts/*
-
-# 2. Create and configure database in AWS Console
-# (Manual step using AWS Console and MySQL client)
-
-# 3. Update environment files with database details
-# Edit: environments/dev/terraform.tfvars
-# Edit: environments/dev/secrets.tfvars
-
-# 4. Deploy infrastructure
-./scripts/setup-aws.sh dev
-./scripts/tf.sh dev init
-./scripts/tf.sh dev plan
-./scripts/tf.sh dev apply
-
-# 5. Deploy application
-./scripts/docker-build-push.sh dev
-./scripts/troubleshooting-ecs.sh
-
-# 6. Verify deployment
-./scripts/test-api.sh dev
-```
-
-## Infrastructure
-
-The infrastructure includes:
-- RDS MySQL database
-- ECS Fargate cluster
-- Application Load Balancer
-- VPC with public/private subnets
+- VPC with public and private subnets across two availability zones, and a NAT gateway
 - ECR repository
-- S3
-- Dyanamo DB
+- ECS Fargate cluster, service and task definition
+- Application Load Balancer (HTTP on port 80)
+- Security groups and a CloudWatch log group
+
+The **RDS MySQL database is not managed by Terraform.** Create it in the AWS console and load `schema.sql` into it. Then put its host and database name in `terraform/environments/<env>/terraform.tfvars` (`db_host`, `db_name`), and its credentials in `terraform/environments/<env>/secrets.tfvars`, which is gitignored:
+
+```hcl
+db_username = "..."
+db_password = "..."
+```
+
+### Deploying
+
+```bash
+# 1. Terraform state bucket and lock table (once per environment)
+./scripts/setup-aws.sh dev
+
+# 2. Infrastructure
+./scripts/tf.sh dev init
+./scripts/tf.sh dev plan
+./scripts/tf.sh dev apply
+
+# 3. Application image to ECR (ECS runs <ECR repo>:latest)
+./scripts/docker-build-push.sh dev
+
+# 4. Check the deployment and call the API
+./scripts/troubleshooting-ecs.sh
+./scripts/test-api.sh dev
+```
+
+Use `prod` instead of `dev` for production. Order matters: the database must exist before the application is deployed, and the infrastructure before the image is pushed.
+
+### Operating
+
+```bash
+aws logs tail /ecs/author-books-api-dev --follow   # application logs
+./scripts/troubleshooting-ecs.sh                    # ECS service and task status
+./scripts/check-resources.sh dev us-west-2          # list deployed resources
+./scripts/tf.sh dev destroy                         # remove the infrastructure (RDS is kept)
+./scripts/verify-destruction.sh dev us-west-2       # confirm nothing is left
+```
+
+Destroy development resources when you're not using them; the NAT gateway and load balancer are charged by the hour.
+
+## Known gaps
+
+- **CI does not deploy to ECS.** CI publishes the image to Docker Hub, but the ECS task definition pulls from ECR, which is only updated by `scripts/docker-build-push.sh`.
+- **Terraform state for the application stack:** the S3 buckets in `terraform/environments/*/backend.tfvars` are obsolete and need replacing before the next deployment. The self-hosted runner already uses a new bucket (`author-books-api-tfstate-<account-id>`).
+- **Scripts not yet updated** for the current layout: `deploy.sh` and `update-db-config.sh` still expect a `spring-boot-api/` directory, `monitor-api.sh` calls a `tf.sh output` command that doesn't exist, and `generate-secrets.sh` overwrites `secrets.tfvars` with a random password and RDS settings this Terraform doesn't use.
+
+## Further documentation
+
+- [CLAUDE.md](CLAUDE.md): architecture notes and commands, also used by Claude Code
+- [Self-hosted runner design](docs/self-hosted-runner-plan.md) and [runbook](docs/runbooks/self-hosted-runner.md)
 
 ## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
-Last edited 5 hours ago

@@ -3,10 +3,14 @@
 
 set -e
 
+# Get the project root directory
+SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
+PROJECT_ROOT="$( cd "$SCRIPT_DIR/.." && pwd )"
+
 # Default local database configuration
 DB_HOST=localhost
 DB_PORT=3306
-DB_NAME=author-books-db
+DB_NAME=authordb  # must match spring.datasource.url in application-local.properties
 DB_USERNAME=dev_user
 DB_PASSWORD=dev_password
 MYSQL_ROOT_PASSWORD=root
@@ -55,11 +59,11 @@ sleep 5  # Give MySQL a little more time to be fully ready
 
 # Execute schema script
 echo "Creating database schema..."
-docker exec -i local-mysql mysql -u root -p$MYSQL_ROOT_PASSWORD $DB_NAME < spring-boot-api/src/main/resources/db/schema.sql
+docker exec -i local-mysql mysql -u root -p$MYSQL_ROOT_PASSWORD $DB_NAME < "$PROJECT_ROOT/src/main/resources/db/schema.sql"
 
 # Execute data script
 echo "Inserting sample data..."
-docker exec -i local-mysql mysql -u root -p$MYSQL_ROOT_PASSWORD $DB_NAME < spring-boot-api/src/main/resources/db/data.sql
+docker exec -i local-mysql mysql -u root -p$MYSQL_ROOT_PASSWORD $DB_NAME < "$PROJECT_ROOT/src/main/resources/db/data.sql"
 
 echo "Local development environment is ready!"
 echo "Database connection details:"

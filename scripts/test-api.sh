@@ -12,7 +12,7 @@ ENV=${1:-dev}
 cd "$PROJECT_ROOT/terraform"
 
 # Get the ALB endpoint
-ALB_ENDPOINT=$(terraform output -raw api_endpoint)
+ALB_ENDPOINT=$(terraform output -raw alb_dns_name)
 
 # Test endpoints
 echo "Testing API endpoints..."
