@@ -27,7 +27,8 @@
         <!-- Default for surefire's @{argLine}; JaCoCo's prepare-agent fills it in -->
         <argLine/>
 
-        <!-- SonarQube Cloud (keys are public identifiers; the token comes from SONAR_TOKEN) -->
+        <!-- SonarQube Cloud. Keys are public identifiers and a fallback for local runs;
+             CI passes the bound keys and a short-lived token from secretless analysis -->
         <sonar.host.url>https://sonarcloud.io</sonar.host.url>
         <sonar.organization>aggrey-aggrey</sonar.organization>
         <sonar.projectKey>aggrey-aggrey_springboot-restapi-built-with-claudeai-running-on-aws-ecs-fargate</sonar.projectKey>

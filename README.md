@@ -78,13 +78,13 @@ The workflow in `.github/workflows/ci.yml` runs on pull requests to `main`, push
 | Job | When | What |
 |---|---|---|
 | `build (ubuntu-latest)`, `build (windows-latest)` | Always | Runs the tests (`mvn -B test`), shows a results table in the run summary, uploads the test reports as an artifact, then packages the JAR. Ubuntu also submits the dependency graph for Dependabot alerts. |
-| `sonar` | Always | Runs the tests with coverage and sends the results to SonarQube Cloud, which comments on pull requests with its quality gate result. Report-only for now: it doesn't block merges. Skipped with a warning if the `SONAR_TOKEN` secret isn't set |
+| `sonar` | Always | Runs the tests with coverage and sends the results to SonarQube Cloud, which comments on pull requests with its quality gate result. Report-only for now: it doesn't block merges. Authenticates with secretless analysis (a short-lived token per run, no stored secret); skipped with a warning if that fails |
 | `docker` | Pushes to `main`, after both builds pass | Builds the image and pushes it to Docker Hub as `<user>/springboot-restapi-on-aws-ecs-fargate:latest` and `:<commit sha>` |
 
 - `main` is protected: changes go through a pull request, and both `build` checks must pass.
 - Docker Hub credentials (`DOCKERHUB_USER`, `DOCKERHUB_TOKEN`) are secrets in the GitHub `DEV` environment.
 - Linux jobs on `main` can run on an on-demand self-hosted runner on EC2. See the [runner runbook](docs/runbooks/self-hosted-runner.md).
-- SonarQube Cloud setup (one time): import the repository at sonarcloud.io, turn off **Automatic Analysis** in the project's Analysis Method settings, set the new code definition to **Previous version**, and add a project analysis token as the repository secret `SONAR_TOKEN`. The organization and project keys are in `pom.xml`. Design and rollout: [docs/plans/sonar-analysis.md](docs/plans/sonar-analysis.md).
+- SonarQube Cloud setup (one time): import the repository at sonarcloud.io, turn off **Automatic Analysis** (project **Administration → Analysis Method**), and turn on **secretless analysis for GitHub Actions** (organization **Administration → Organization settings → Analysis**). No token or GitHub secret is needed: each run gets a short-lived token through GitHub's OIDC. The organization and project keys also come from SonarQube Cloud at run time; the values in `pom.xml` are only a fallback for local runs. Design and rollout: [docs/plans/sonar-analysis.md](docs/plans/sonar-analysis.md).
 
 ## AWS infrastructure
 
@@ -145,7 +145,9 @@ Destroy development resources when you're not using them; the NAT gateway and lo
 ## Further documentation
 
 - [CLAUDE.md](CLAUDE.md): architecture notes and commands, also used by Claude Code
+- [Decision log](docs/decisions.md): what we decided, the alternatives, and why
 - [Self-hosted runner design](docs/self-hosted-runner-plan.md) and [runbook](docs/runbooks/self-hosted-runner.md)
+- [Sonar analysis plan](docs/plans/sonar-analysis.md)
 
 ## License
 

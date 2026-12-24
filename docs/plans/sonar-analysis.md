@@ -4,6 +4,8 @@
 
 Reviewed and approved. Steps 1-4 and 6 are implemented on branch `sonar-analysis`. Remaining: manual setup steps A-D in SonarQube Cloud and GitHub, then phases 2 and 3.
 
+**Secretless analysis approved and implemented** (2026-12-24, decision D-013). It replaces setup step C: there is no `SONAR_TOKEN` secret.
+
 **Changes from the original plan:**
 1. **`actions/cache@v6`** instead of `@v4` (v6 is the current major version; tag verified).
 2. **Missing-token guard in the `sonar` job:** if `SONAR_TOKEN` isn't set, the analysis step is skipped with a warning and the job passes, instead of failing on every PR until setup step C is done.
@@ -12,6 +14,63 @@ Reviewed and approved. Steps 1-4 and 6 are implemented on branch `sonar-analysis
 - On JDK 17 (same as CI): clean `verify` passes all 17 tests; coverage is 100% for both controllers and 91% overall; Lombok-generated methods are excluded.
 - On the local default JDK 25, a clean compile fails: since JDK 23, javac no longer runs annotation processors such as Lombok by default. This predates this change and doesn't affect CI. Possible fix (not in scope unless approved): declare Lombok under `annotationProcessorPaths` in `maven-compiler-plugin`.
 - `sonar.organization` / `sonar.projectKey` are set to SonarQube Cloud's usual defaults for a GitHub import (`aggrey-aggrey` and `aggrey-aggrey_springboot-restapi-built-with-claudeai-running-on-aws-ecs-fargate`). Confirm after setup step A.
+
+## Change: secretless analysis instead of `SONAR_TOKEN` (approved, implemented)
+
+**Why.** The plan stores a long-lived project token as the GitHub secret `SONAR_TOKEN`. SonarQube Cloud also offers **secretless analysis**: GitHub Actions gets a signed, short-lived OIDC identity token for each run, and SonarQube Cloud exchanges it for an ephemeral analysis token (30 minutes by default). Nothing long-lived is stored. During setup, the first token was exposed in a screenshot, which is exactly the risk this removes.
+
+**Verified from SonarSource's docs** ([secretless analysis](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/secretless-analysis), [GitHub setup](https://docs.sonarsource.com/sonarqube-cloud/analyzing-source-code/ci-based-analysis/github-actions-for-sonarcloud/secretless-github.md)):
+- **Works with the Maven scanner.** SonarSource's own example is `mvn -B verify ...sonar-maven-plugin:sonar` with `fetch-depth: 0`, the same as our job.
+- The step `SonarSource/sonarqube-auth-action` requests the token and exports it as `SONAR_TOKEN` for later steps, so the Maven command doesn't change.
+- The job needs `permissions: id-token: write` (plus `contents: read`).
+- Enabled once by an organization admin: **Administration → Organization settings → Analysis → Enable secretless analysis for GitHub Actions**.
+- After it works, remove the `SONAR_TOKEN` secret.
+
+**Workflow change (`sonar` job):**
+```yaml
+permissions:
+  contents: read
+  id-token: write            # lets the job request a GitHub OIDC token
+# job-level env SONAR_TOKEN removed
+steps:
+  # ... checkout (fetch-depth: 0), JDK 17, Sonar cache: unchanged
+  - name: Get SonarQube Cloud token (OIDC)
+    id: sonar-auth
+    continue-on-error: true    # report-only: don't fail the job if secretless isn't enabled yet
+    uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad  # v1.2.0
+  - name: Tests, coverage and Sonar analysis
+    if: steps.sonar-auth.outcome == 'success'
+    env:
+      SONAR_ORG: ${{ steps.sonar-auth.outputs.organization }}
+      SONAR_PROJECT: ${{ steps.sonar-auth.outputs.project-key }}
+    run: mvn -B verify sonar:sonar -Dsonar.organization="$SONAR_ORG" -Dsonar.projectKey="$SONAR_PROJECT" --file pom.xml
+  - name: Sonar authentication unavailable
+    if: steps.sonar-auth.outcome != 'success'
+    run: echo "::warning::Couldn't get a SonarQube Cloud token. Check that secretless analysis is enabled for the organization."
+```
+
+**Organization and project key from the auth action.** The action also outputs the `organization` and `project-key` that SonarQube Cloud has bound to this repository. Passing them on the command line means a wrong key in `pom.xml` can't break the analysis. The `pom.xml` values stay as a fallback for running Sonar locally (command-line values take priority). The outputs go through `env:` rather than being written into the `run:` line directly, the standard guard against script injection.
+
+**Checked against SonarQube Cloud's onboarding template (2026-12-24).** It uses the same auth action, `id-token: write` and `fetch-depth: 0`, and pins its other actions to commit SHAs. It references the auth action as `@v1.2`, which is a **branch** (currently at the v1.2.0 commit `b372e2c`), not a release tag, so it can move. That's another reason to pin the SHA. Not adopted from the template: a separate workflow file (our job stays in `ci.yml` with the shared runner routing), JDK 21 Zulu (we keep JDK 17 Temurin, matching the build), and a separate Maven cache step (`setup-java` with `cache: maven` does the same).
+
+**Tradeoffs:**
+
+| | Stored token (`SONAR_TOKEN` secret) | Secretless (proposed) |
+|---|---|---|
+| Credential at rest | Long-lived token; can leak and needs revoking and rotating | None. Each run gets a token that expires in about 30 minutes |
+| Setup | Create token, add secret | Org toggle, plus `id-token: write` and one action step |
+| Supply chain | Nothing extra | Adds a SonarSource action that mints the token. **Pinned to the v1.2.0 commit SHA**, not the moving `v1` branch SonarSource's docs use, so a change upstream can't alter what runs |
+| Scope | Project token: this project only | **Org-wide setting; can't be restricted to branches or workflows.** Any workflow in this repo can get a token for this project. Same exposure as a repo secret, minus the long-lived credential |
+| Fork pull requests | Secret withheld from forks | Not supported (GitHub withholds `id-token`). Doesn't matter: forks aren't accepted (D-001) |
+| Self-hosted runner (`main` with `USE_SELF_HOSTED=true`) | Works | GitHub issues OIDC tokens to self-hosted runners too; SonarSource's docs don't exclude them. **Verify on the first `main` run with the EC2 runner** |
+| Maturity | Long-established | Newer feature, so less community experience |
+
+**Other steps:**
+- ~~Revoke the exposed token~~: done 2026-12-24. Secretless analysis enabled and Automatic Analysis turned off in SonarQube Cloud, also 2026-12-24.
+- Record the decision as **D-013** in `docs/decisions.md`; it amends D-011's token choice.
+- Update README setup steps and CLAUDE.md: replace "add `SONAR_TOKEN` secret" with "enable secretless analysis".
+
+**Recommendation:** adopt secretless analysis. It removes the only long-lived credential in the Sonar setup, needs no change to the Maven command, and the main extra risk (a new action) is handled by pinning it to a commit SHA.
 
 ## Context
 

@@ -87,8 +87,9 @@ jobs:
     runs-on: ${{ (vars.USE_SELF_HOSTED == 'true' && github.event_name != 'pull_request') && fromJSON('["self-hosted","linux","ec2"]') || 'ubuntu-latest' }}
     permissions:
       contents: read
-    env:
-      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      # Secretless analysis: lets the job request a short-lived GitHub OIDC
+      # token, which SonarQube Cloud exchanges for an analysis token
+      id-token: write
 
     steps:
       - uses: actions/checkout@v4
@@ -107,12 +108,23 @@ jobs:
           path: ~/.sonar/cache
           key: ${{ runner.os }}-sonar
           restore-keys: ${{ runner.os }}-sonar
+      # Exports a ~30-minute SONAR_TOKEN for the next steps; no stored secret.
+      # Pinned to the v1.2.0 commit: SonarSource's v1 / v1.2 refs are moving branches.
+      - name: Get SonarQube Cloud token (OIDC)
+        id: sonar-auth
+        # Report-only: don't fail the job if secretless analysis is unavailable
+        continue-on-error: true
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
       - name: Tests, coverage and Sonar analysis
-        if: ${{ env.SONAR_TOKEN != '' }}
-        run: mvn -B verify sonar:sonar --file pom.xml
-      - name: Sonar token missing
-        if: ${{ env.SONAR_TOKEN == '' }}
-        run: echo "::warning::SONAR_TOKEN secret is not set, so Sonar analysis was skipped. See README > CI/CD."
+        if: steps.sonar-auth.outcome == 'success'
+        env:
+          # Keys as bound in SonarQube Cloud; override the pom.xml fallbacks
+          SONAR_ORG: ${{ steps.sonar-auth.outputs.organization }}
+          SONAR_PROJECT: ${{ steps.sonar-auth.outputs.project-key }}
+        run: mvn -B verify sonar:sonar -Dsonar.organization="$SONAR_ORG" -Dsonar.projectKey="$SONAR_PROJECT" --file pom.xml
+      - name: Sonar authentication unavailable
+        if: steps.sonar-auth.outcome != 'success'
+        run: echo "::warning::Couldn't get a SonarQube Cloud token, so Sonar analysis was skipped. Check that secretless analysis is enabled for the organization."
 
   docker:
     # Only publish images for merged code, after every OS build has passed
