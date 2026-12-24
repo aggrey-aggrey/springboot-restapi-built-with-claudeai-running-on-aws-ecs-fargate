@@ -67,7 +67,9 @@ curl -X POST localhost:8080/api/v1/authors \
 - `AuthorControllerTest` and `BookControllerTest` test each endpoint (success and 404 cases) with the repositories mocked, so they run in seconds and need no database.
 - `DemoApplicationTests` starts the whole application on the `test` profile: an in-memory H2 database with tables generated from the entities, so no MySQL is needed.
 
-If your local JDK is newer than 23 (CI uses 17), Mockito can't run on it by default. Add `-DargLine="-Dnet.bytebuddy.experimental=true"` to the test command.
+`./mvnw verify` also writes a coverage report to `target/site/jacoco/index.html` (JaCoCo). Lombok-generated getters and setters are left out of coverage via `lombok.config`.
+
+Build with **JDK 17**, as CI does. On JDK 23 and later, javac no longer runs Lombok automatically, so a clean compile fails with "cannot find symbol" errors on getters and setters. If your default JDK is newer, point `JAVA_HOME` at a JDK 17 for this project.
 
 ## CI/CD
 
@@ -76,11 +78,13 @@ The workflow in `.github/workflows/ci.yml` runs on pull requests to `main`, push
 | Job | When | What |
 |---|---|---|
 | `build (ubuntu-latest)`, `build (windows-latest)` | Always | Runs the tests (`mvn -B test`), shows a results table in the run summary, uploads the test reports as an artifact, then packages the JAR. Ubuntu also submits the dependency graph for Dependabot alerts. |
+| `sonar` | Always | Runs the tests with coverage and sends the results to SonarQube Cloud, which comments on pull requests with its quality gate result. Report-only for now: it doesn't block merges. Skipped with a warning if the `SONAR_TOKEN` secret isn't set |
 | `docker` | Pushes to `main`, after both builds pass | Builds the image and pushes it to Docker Hub as `<user>/springboot-restapi-on-aws-ecs-fargate:latest` and `:<commit sha>` |
 
 - `main` is protected: changes go through a pull request, and both `build` checks must pass.
 - Docker Hub credentials (`DOCKERHUB_USER`, `DOCKERHUB_TOKEN`) are secrets in the GitHub `DEV` environment.
 - Linux jobs on `main` can run on an on-demand self-hosted runner on EC2. See the [runner runbook](docs/runbooks/self-hosted-runner.md).
+- SonarQube Cloud setup (one time): import the repository at sonarcloud.io, turn off **Automatic Analysis** in the project's Analysis Method settings, set the new code definition to **Previous version**, and add a project analysis token as the repository secret `SONAR_TOKEN`. The organization and project keys are in `pom.xml`. Design and rollout: [docs/plans/sonar-analysis.md](docs/plans/sonar-analysis.md).
 
 ## AWS infrastructure
 
