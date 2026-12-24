@@ -41,12 +41,24 @@ Two independent root modules, each with `environments/<env>/terraform.tfvars` an
 ## CI/CD (`.github/workflows/ci.yml`)
 
 - `build` job: matrix on `ubuntu-latest` and `windows-latest`. Runs `mvn -B test`, writes a per-suite results table to the job summary, uploads `target/surefire-reports/` as the `test-reports-<os>` artifact (14 days, also on failure), then `mvn -B package -DskipTests`. Ubuntu also submits the Maven dependency graph (needs `contents: write`).
-- Controller tests in `src/test/java/io/redcell/demo/controller/` are `@WebMvcTest` slices with mocked repositories. They need `@MockBean(JpaMetamodelMappingContext.class)` because `@EnableJpaAuditing` is on the application class. On a local JDK newer than 23, Mockito needs `-DargLine="-Dnet.bytebuddy.experimental=true"`; CI uses JDK 17 and doesn't.
+- Controller tests in `src/test/java/io/redcell/demo/controller/` are `@WebMvcTest` slices with mocked repositories. They need `@MockBean(JpaMetamodelMappingContext.class)` because `@EnableJpaAuditing` is on the application class.
+- Build with JDK 17. On JDK 23+, javac doesn't run Lombok by default, so a clean compile fails ("cannot find symbol" on getters). Surefire's `argLine` is `@{argLine} -Dnet.bytebuddy.experimental=true`: `@{argLine}` keeps JaCoCo's agent, so never override `argLine` on the command line or coverage silently disappears.
+- `sonar` job: separate from `build` so a Sonar outage can't fail the required checks. Runs `mvn -B verify sonar:sonar` (JaCoCo report at `target/site/jacoco/jacoco.xml`, Sonar settings in `pom.xml` properties), authenticates with secretless analysis (`SonarSource/sonarqube-auth-action`, pinned to a commit SHA, needs `id-token: write`) instead of a stored token, passes the organization and project key from that action's outputs, and skips with a warning if authentication fails. There is no `SONAR_TOKEN` secret; don't add one. Report-only (phase 1 of `docs/plans/sonar-analysis.md`): not a required check and doesn't gate `docker`. `lombok.config` marks Lombok code `@Generated` so it's excluded from coverage.
 - `docker` job: runs only on pushes to `main`, after `build` passes. Uses the GitHub **`DEV` environment** secrets `DOCKERHUB_USER` and `DOCKERHUB_TOKEN`, and pushes to **Docker Hub** as `<user>/springboot-restapi-on-aws-ecs-fargate:{latest,<sha>}`.
 - When repo variable `USE_SELF_HOSTED` is `true`, the Ubuntu build leg and `docker` job run on the EC2 runner (labels `self-hosted, linux, ec2`). Pull requests always use GitHub-hosted runners because the repo is public.
 - `main` is protected by a ruleset: changes go through a pull request, and the required checks are `build (ubuntu-latest)` and `build (windows-latest)`. Renaming the job or changing the matrix breaks merging until the ruleset is updated. Pull requests from forks are not accepted.
 
+- Every action in the workflow is pinned to a full 40-character commit SHA with the release in a comment (`uses: owner/action@<sha> # vX.Y.Z`), per D-014. Sonar reports tag references (`@v4`) as High-severity security issues. When adding or updating an action, use the commit of a release tag and update the comment with it.
+
 **Registry mismatch:** the ECS task definition pulls `<ECR repo>:latest`, which is pushed manually by `scripts/docker-build-push.sh`. CI publishes to Docker Hub instead, so a merge to `main` does not deploy to ECS.
+
+## Decisions
+
+Record significant technical decisions in `docs/decisions.md`: a new entry at the top with context, decision, alternatives considered and consequences. Never delete an entry; mark it superseded by the new one. Detailed designs go in `docs/plans/<topic>.md` and are linked from the entry.
+
+## Pull requests
+
+Every pull request gets a description written with the `pr-description` skill (the user's skill in `~/.claude/skills/pr-description`; What / Why / Changes from `git diff main...HEAD`). After pushing a branch for a PR, always run it and give the user the description, along with the PR link. Use it as the body when creating the PR (`gh pr create --body ...` if `gh` is logged in); otherwise the user pastes it.
 
 ## Before committing
 
