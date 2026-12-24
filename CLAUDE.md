@@ -17,13 +17,15 @@ docker build -t author-books-api .                   # multi-stage image (Maven 
 
 There is no linter or formatter configured.
 
-**Stale docs:** `README.md`, `PROJECT_CONTEXT.md` and `scripts/local-setup.sh` refer to a `spring-boot-api/` subdirectory and Maven profiles (`-Pdev`, `-Pprod`, `terraform-destroy`). Neither exists: the app is at the repo root and `pom.xml` defines no profiles. Use the commands above.
+`./scripts/local-setup.sh` starts the local MySQL container (`local-mysql`, database `authordb`) and loads the schema and sample data; run it before `spring-boot:run` with the `local` profile.
+
+**Stale scripts:** `deploy.sh` and `update-db-config.sh` still assume a `spring-boot-api/` subdirectory, `monitor-api.sh` calls a nonexistent `tf.sh output`, and `generate-secrets.sh` overwrites `secrets.tfvars` with a random password. The app is at the repo root and `pom.xml` defines no Maven profiles.
 
 ## Application architecture
 
 - Package `io.redcell.demo`, entry point `AuthorBooksApplication`. Controllers call Spring Data JPA repositories directly; there is no service layer. Endpoints are under `/api/v1/authors` and `/api/v1/books`.
 - `Book` ↔ `Author` is a many-to-many owned by `Book` through the `book_authors` join table. Entities use Lombok `@Data`.
-- **Schema is not managed by Hibernate** (`ddl-auto=none`). The MySQL schema lives in `src/main/resources/db/schema.sql` (seed data in `data.sql`) and must be applied to the database by hand; Spring does not run these files. Entity changes need a matching change there.
+- **Schema is not managed by Hibernate** (`ddl-auto=none`). The MySQL schema lives in `src/main/resources/db/schema.sql` (seed data in `data.sql`). Spring does not run these files: `local-setup.sh` loads them locally, and RDS needs them applied by hand. Entity changes need a matching change in `schema.sql`.
 - Spring profiles:
   - `local`: MySQL at `localhost:3306/authordb`, user `dev_user` / `dev_password`.
   - `dev`, `prod`: logging and connection-pool tuning only. In ECS the datasource comes from the `SPRING_DATASOURCE_URL/USERNAME/PASSWORD` environment variables set in the task definition, which override the property files.
@@ -44,3 +46,7 @@ Two independent root modules, each with `environments/<env>/terraform.tfvars` an
 - `main` is protected by a ruleset: changes go through a pull request, and the required checks are `build (ubuntu-latest)` and `build (windows-latest)`. Renaming the job or changing the matrix breaks merging until the ruleset is updated. Pull requests from forks are not accepted.
 
 **Registry mismatch:** the ECS task definition pulls `<ECR repo>:latest`, which is pushed manually by `scripts/docker-build-push.sh`. CI publishes to Docker Hub instead, so a merge to `main` does not deploy to ECS.
+
+## Before committing
+
+Always run the changed files through the `code-improver` review agent before committing and pushing. Ask it to check for secrets and account-specific values (tokens, keys, passwords, AWS account IDs, instance IDs) as well as bugs; the repo is public. Commit and push only after it reports the changes are safe, and tell the user what it found.

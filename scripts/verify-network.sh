@@ -70,4 +70,3 @@ aws ec2 describe-security-groups \
     --query 'SecurityGroups[0].IpPermissions'
 
 echo -e "\nVerification complete. Check the output above for any issues."
-Last edited
