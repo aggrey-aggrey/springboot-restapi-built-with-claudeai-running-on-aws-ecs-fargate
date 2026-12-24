@@ -48,11 +48,17 @@ Two independent root modules, each with `environments/<env>/terraform.tfvars` an
 - When repo variable `USE_SELF_HOSTED` is `true`, the Ubuntu build leg and `docker` job run on the EC2 runner (labels `self-hosted, linux, ec2`). Pull requests always use GitHub-hosted runners because the repo is public.
 - `main` is protected by a ruleset: changes go through a pull request, and the required checks are `build (ubuntu-latest)` and `build (windows-latest)`. Renaming the job or changing the matrix breaks merging until the ruleset is updated. Pull requests from forks are not accepted.
 
+- Every action in the workflow is pinned to a full 40-character commit SHA with the release in a comment (`uses: owner/action@<sha> # vX.Y.Z`), per D-014. Sonar reports tag references (`@v4`) as High-severity security issues. When adding or updating an action, use the commit of a release tag and update the comment with it.
+
 **Registry mismatch:** the ECS task definition pulls `<ECR repo>:latest`, which is pushed manually by `scripts/docker-build-push.sh`. CI publishes to Docker Hub instead, so a merge to `main` does not deploy to ECS.
 
 ## Decisions
 
 Record significant technical decisions in `docs/decisions.md`: a new entry at the top with context, decision, alternatives considered and consequences. Never delete an entry; mark it superseded by the new one. Detailed designs go in `docs/plans/<topic>.md` and are linked from the entry.
+
+## Pull requests
+
+Every pull request gets a description written with the `pr-description` skill (the user's skill in `~/.claude/skills/pr-description`; What / Why / Changes from `git diff main...HEAD`). After pushing a branch for a PR, always run it and give the user the description, along with the PR link. Use it as the body when creating the PR (`gh pr create --body ...` if `gh` is logged in); otherwise the user pastes it.
 
 ## Before committing
 

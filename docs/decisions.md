@@ -4,6 +4,7 @@ Significant technical decisions for this project: what we chose, what we rejecte
 
 | ID | Date | Decision | Status |
 |---|---|---|---|
+| [D-014](#d-014-pin-github-actions-to-full-commit-shas) | 2026-12-24 | Pin GitHub Actions to full commit SHAs | Accepted |
 | [D-013](#d-013-secretless-sonar-authentication-instead-of-a-stored-token) | 2026-12-24 | Secretless Sonar authentication instead of a stored token | Accepted |
 | [D-012](#d-012-ci-based-sonar-analysis-instead-of-automatic-analysis) | 2026-12-24 | CI-based Sonar analysis instead of Automatic Analysis | Accepted |
 | [D-011](#d-011-sonarqube-cloud-report-first-then-enforce) | 2026-12-24 | SonarQube Cloud, report first, then enforce | Accepted (token choice superseded by D-013) |
@@ -17,6 +18,29 @@ Significant technical decisions for this project: what we chose, what we rejecte
 | [D-003](#d-003-drop-macos-from-the-build-matrix) | 2026-12-22 | Drop macOS from the build matrix | Accepted |
 | [D-002](#d-002-protect-main-with-a-ruleset) | 2026-12-22 | Protect `main` with a ruleset | Accepted |
 | [D-001](#d-001-no-pull-requests-from-forks) | 2026-12-22 | No pull requests from forks | Accepted |
+
+---
+
+## D-014: Pin GitHub Actions to full commit SHAs
+
+**Date:** 2026-12-24 · **Status:** Accepted
+
+**Context.** The first CI-based Sonar analysis (PR #9) failed the quality gate with security rating C: three High-severity issues, "Use full commit SHA hash for this dependency", on the Docker actions in the `docker` job (`docker/login-action@v4`, `docker/setup-buildx-action@v4`, `docker/build-push-action@v7`). Version tags like `@v4` can be moved by the action's owner. If an action were compromised, a moved tag would run new code in our pipeline, and the `docker` job holds the Docker Hub credentials. Sonar only flagged lines it counted as new in the PR, but every tag-referenced action had the same weakness.
+
+**Decision.** Reference every action in `.github/workflows/ci.yml` by its full 40-character commit SHA, with the exact release in a trailing comment:
+```yaml
+uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+```
+Each SHA is the commit the previously used tag pointed to on 2026-12-24 (so behaviour didn't change), matched to the exact release tag on the same commit. For `actions/checkout` and `actions/setup-java`, the SHAs match those recorded in an earlier job log.
+
+**Alternatives.**
+- **Pin only the three flagged actions:** smallest change, but the next PR touching the others would hit the same rule, and the risk is the same for all of them.
+- **Keep version tags:** automatic patch updates, but anyone who can move the tag controls what runs.
+
+**Consequences.**
+- What runs can't change without a commit to this repo.
+- Updates are no longer automatic: bump the SHA and the comment together, from the action's release page. A follow-up option is Dependabot for the `github-actions` ecosystem, which opens PRs that update SHA pins and their comments.
+- New actions must be added the same way (recorded in `CLAUDE.md`).
 
 ---
 
