@@ -37,8 +37,43 @@ jobs:
           java-version: "17"
           distribution: "temurin"
           cache: maven
-      - name: Build with Maven
-        run: mvn -B package --file pom.xml
+      - name: Run unit tests
+        run: mvn -B test --file pom.xml
+
+      # Runs even when tests fail, so the summary shows which suite broke
+      - name: Test summary
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          shopt -s nullglob
+          reports=(target/surefire-reports/TEST-*.xml)
+          {
+            echo "### Unit tests (${{ matrix.os }})"
+            if [ ${#reports[@]} -eq 0 ]; then
+              echo "No test reports were produced; check the Run unit tests step."
+              exit 0
+            fi
+            echo "| Suite | Tests | Failures | Errors | Skipped |"
+            echo "|---|---|---|---|---|"
+            for f in "${reports[@]}"; do
+              suite=$(grep -m1 -o '<testsuite [^>]*' "$f")
+              attr() { echo "$suite" | grep -o " $1=\"[^\"]*\"" | head -1 | cut -d'"' -f2; }
+              echo "| $(attr name | sed 's/.*\.//') | $(attr tests) | $(attr failures) | $(attr errors) | $(attr skipped) |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload test reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: target/surefire-reports/
+          retention-days: 14
+          if-no-files-found: warn
+
+      # Tests already ran above
+      - name: Package
+        run: mvn -B package -DskipTests --file pom.xml
 
       # Optional: Uploads the full dependency graph to GitHub to improve the quality of Dependabot alerts this repository can receive
       - name: Update dependency graph

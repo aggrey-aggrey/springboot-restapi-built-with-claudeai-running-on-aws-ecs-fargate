@@ -40,7 +40,8 @@ Two independent root modules, each with `environments/<env>/terraform.tfvars` an
 
 ## CI/CD (`.github/workflows/ci.yml`)
 
-- `build` job: matrix on `ubuntu-latest` and `windows-latest` running `mvn -B package`; Ubuntu also submits the Maven dependency graph (needs `contents: write`).
+- `build` job: matrix on `ubuntu-latest` and `windows-latest`. Runs `mvn -B test`, writes a per-suite results table to the job summary, uploads `target/surefire-reports/` as the `test-reports-<os>` artifact (14 days, also on failure), then `mvn -B package -DskipTests`. Ubuntu also submits the Maven dependency graph (needs `contents: write`).
+- Controller tests in `src/test/java/io/redcell/demo/controller/` are `@WebMvcTest` slices with mocked repositories. They need `@MockBean(JpaMetamodelMappingContext.class)` because `@EnableJpaAuditing` is on the application class. On a local JDK newer than 23, Mockito needs `-DargLine="-Dnet.bytebuddy.experimental=true"`; CI uses JDK 17 and doesn't.
 - `docker` job: runs only on pushes to `main`, after `build` passes. Uses the GitHub **`DEV` environment** secrets `DOCKERHUB_USER` and `DOCKERHUB_TOKEN`, and pushes to **Docker Hub** as `<user>/springboot-restapi-on-aws-ecs-fargate:{latest,<sha>}`.
 - When repo variable `USE_SELF_HOSTED` is `true`, the Ubuntu build leg and `docker` job run on the EC2 runner (labels `self-hosted, linux, ec2`). Pull requests always use GitHub-hosted runners because the repo is public.
 - `main` is protected by a ruleset: changes go through a pull request, and the required checks are `build (ubuntu-latest)` and `build (windows-latest)`. Renaming the job or changing the matrix breaks merging until the ruleset is updated. Pull requests from forks are not accepted.

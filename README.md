@@ -64,7 +64,10 @@ curl -X POST localhost:8080/api/v1/authors \
 ./mvnw -B package                                     # build and test, as CI does
 ```
 
-Tests use the `test` profile: an in-memory H2 database with tables generated from the entities, so no MySQL is needed.
+- `AuthorControllerTest` and `BookControllerTest` test each endpoint (success and 404 cases) with the repositories mocked, so they run in seconds and need no database.
+- `DemoApplicationTests` starts the whole application on the `test` profile: an in-memory H2 database with tables generated from the entities, so no MySQL is needed.
+
+If your local JDK is newer than 23 (CI uses 17), Mockito can't run on it by default. Add `-DargLine="-Dnet.bytebuddy.experimental=true"` to the test command.
 
 ## CI/CD
 
@@ -72,7 +75,7 @@ The workflow in `.github/workflows/ci.yml` runs on pull requests to `main`, push
 
 | Job | When | What |
 |---|---|---|
-| `build (ubuntu-latest)`, `build (windows-latest)` | Always | `mvn -B package`. Ubuntu also submits the dependency graph for Dependabot alerts. |
+| `build (ubuntu-latest)`, `build (windows-latest)` | Always | Runs the tests (`mvn -B test`), shows a results table in the run summary, uploads the test reports as an artifact, then packages the JAR. Ubuntu also submits the dependency graph for Dependabot alerts. |
 | `docker` | Pushes to `main`, after both builds pass | Builds the image and pushes it to Docker Hub as `<user>/springboot-restapi-on-aws-ecs-fargate:latest` and `:<commit sha>` |
 
 - `main` is protected: changes go through a pull request, and both `build` checks must pass.
